@@ -110,11 +110,41 @@ architectural decisions rather than being an afterthought:
 ## Repo structure
 
 ```
-infra/        Terraform (all AWS resources)
-ingestion/    Feed-puller, normalizer, and enrichment Lambdas (Python)
+infra/        Terraform (all AWS resources) — see infra/README.md for setup
+ingestion/    Feed pullers, normalizer, enrichment and anomaly detector (Python)
 backend/      API Lambda behind API Gateway (Python)
 frontend/     Next.js app, static export (globe, 2D map, and DBSCAN cluster views)
-scripts/      Frontend build-and-publish helper
+scripts/      Frontend publish helper and the deploy-variable CI guard
+docs/images/  Screenshots used above
+```
+
+## Running it yourself
+
+Full setup is in [`infra/README.md`](./infra/README.md). The short version: copy
+`.env.example` to `.env` and fill in the AWS credentials and three feed API keys, copy
+`infra/terraform.tfvars.example` to `terraform.tfvars`, then:
+
+```bash
+./infra/bootstrap.sh          # one-time, creates the Terraform state bucket
+./ingestion/build_layer.sh    # lambda.tf reads the directory this produces
+cd infra && ./run.sh apply
+../scripts/deploy_frontend.sh
+```
+
+Pushing to `main` does the same thing through GitHub Actions, via OIDC rather than stored
+AWS keys.
+
+The tests need no AWS account and hit no live feeds:
+
+```bash
+# one venv covers both Python suites - requirements-dev.txt is a superset of the
+# backend's single dependency
+python3 -m venv ingestion/.venv
+./ingestion/.venv/bin/pip install -r ingestion/requirements-dev.txt
+
+(cd ingestion && ../ingestion/.venv/bin/python -m pytest -q)   # 68
+(cd backend   && ../ingestion/.venv/bin/python -m pytest -q)   # 22
+(cd frontend  && npm ci && npm test)                           # 21
 ```
 
 ## Status
@@ -122,7 +152,8 @@ scripts/      Frontend build-and-publish helper
 **v1 and v2 are both fully deployed and live.** Every resource is Terraform-managed:
 four feeds on schedule, the S3 to normalizer to DynamoDB pipeline, AbuseIPDB enrichment,
 the API, both buckets, and CloudFront serving the frontend at the URL above. The pipeline
-has been observed running with 18,000+ IOCs in `cyvora-iocs`.
+has been observed running continuously; `cyvora-iocs` holds 24,122 IOCs as of
+2026-08-23.
 
 v2 added the statistical anomaly detector, SNS spike alerts backed by the `cyvora-alerts`
 table and `GET /alerts`, the client-side DBSCAN Clusters view, and the AlienVault OTX
